@@ -876,48 +876,52 @@ def calcular_prefactura(base, feriados):
         lambda x: FACTOR_DOMINGO_FERIADO if x else 1.0
     )
 
-    # En cualquier año, todas las fechas de noviembre tienen un aumento de S/ 1.00 por tarifa.
-    # Si además es domingo o feriado, se aplica el 35% sobre la tarifa aumentada.
+    # Noviembre conserva su aumento histórico de S/ 1.00. En diciembre
+    # también se incrementan S/ 1.00 todas las tarifas y tiendas.
+    # Excepción adicional: en SAN ISIDRO, durante diciembre, AUTO 1/2/3
+    # se valorizan todos con tarifa base S/ 11.00; con el aumento de diciembre
+    # el importe unitario final es S/ 12.00 (antes del factor domingo/feriado).
     fechas_calculo = pd.to_datetime(conteos["Fecha"])
     conteos["Aumento noviembre"] = fechas_calculo.dt.month.eq(11)
+    conteos["Aumento diciembre"] = fechas_calculo.dt.month.eq(12)
+    conteos["Aumento tarifario"] = (
+        conteos["Aumento noviembre"] | conteos["Aumento diciembre"]
+    )
 
     for categoria, tarifa in TARIFAS.items():
+        tarifa_base = pd.Series(float(tarifa), index=conteos.index, dtype="float64")
+        if categoria in ("AUTO 1", "AUTO 2", "AUTO 3"):
+            excepcion_san_isidro = (
+                conteos["Tienda"].astype(str).str.upper().eq("SAN ISIDRO")
+                & conteos["Aumento diciembre"]
+            )
+            tarifa_base = tarifa_base.where(~excepcion_san_isidro, 11.0)
 
-        tarifa_ajustada = (
-            tarifa
-            + conteos["Aumento noviembre"].astype(float)
-        )
-
-        conteos[f"Tarifa {categoria}"] = (
-            tarifa_ajustada * conteos["Factor"]
-        )
-
+        tarifa_ajustada = tarifa_base + conteos["Aumento tarifario"].astype(float)
+        conteos[f"Tarifa {categoria}"] = tarifa_ajustada * conteos["Factor"]
         conteos[f"Importe {categoria}"] = (
-            conteos[categoria]
-            * conteos[f"Tarifa {categoria}"]
+            conteos[categoria] * conteos[f"Tarifa {categoria}"]
         )
 
-    # Los asegurables se valorizan al precio de AUTO 1 y MOTO,
-    # incluyendo el aumento de S/ 1.00 en cualquier fecha de noviembre.
+    # Los asegurables se valorizan al precio de AUTO 1 y MOTO. La regla
+    # especial de San Isidro también aplica a los autos asegurables en diciembre.
     tarifa_auto_asegurable = (
-        TARIFAS["AUTO 1"]
-        + conteos["Aumento noviembre"].astype(float)
+        TARIFAS["AUTO 1"] + conteos["Aumento tarifario"].astype(float)
+    )
+    tarifa_auto_asegurable = tarifa_auto_asegurable.where(
+        ~(conteos["Tienda"].astype(str).str.upper().eq("SAN ISIDRO")
+          & conteos["Aumento diciembre"]),
+        12.0
     )
     tarifa_moto_asegurable = (
-        TARIFAS["MOTO"]
-        + conteos["Aumento noviembre"].astype(float)
+        TARIFAS["MOTO"] + conteos["Aumento tarifario"].astype(float)
     )
 
     conteos["Importe autos asegurables"] = (
-        conteos["Autos asegurables"]
-        * tarifa_auto_asegurable
-        * conteos["Factor"]
+        conteos["Autos asegurables"] * tarifa_auto_asegurable * conteos["Factor"]
     )
-
     conteos["Importe motos asegurables"] = (
-        conteos["Motos asegurables"]
-        * tarifa_moto_asegurable
-        * conteos["Factor"]
+        conteos["Motos asegurables"] * tarifa_moto_asegurable * conteos["Factor"]
     )
 
     columnas_importe = [
@@ -2494,7 +2498,10 @@ base_trab = base_trab[base_trab["Trabajador_id"] != ""].copy()
 def tarifa_driver_individual(fila):
     tarifa = float(TARIFAS.get(fila["Categoría"], 0.0))
     fecha_fila = fila["Fecha"]
-    if fecha_fila.month == 11:
+    tienda_fila = str(fila.get("Tienda", fila.get("tienda", ""))).strip().upper()
+    if fecha_fila.month == 12 and tienda_fila == "SAN ISIDRO" and fila["Categoría"] in ("AUTO 1", "AUTO 2", "AUTO 3"):
+        tarifa = 11.0
+    if fecha_fila.month in (11, 12):
         tarifa += 1.0
     if fecha_fila.weekday() == 6 or fecha_fila in set(feriados_seleccionados):
         tarifa *= FACTOR_DOMINGO_FERIADO
