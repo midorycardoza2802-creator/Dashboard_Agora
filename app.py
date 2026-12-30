@@ -3501,39 +3501,47 @@ with pest_margen:
 with pest_archivos:
     st.subheader("Asignar archivos a cada mes")
     st.caption(
-        "Aquí aparecen todos los Excel que ya cargaste. Asigna cada archivo al mes "
-        "al que corresponde y pulsa Guardar asignaciones. Después, al elegir noviembre, "
-        "diciembre u otro mes, el filtro de archivos incluidos mostrará automáticamente "
-        "solo los archivos asignados a ese mes."
+        "Selecciona el mes en el desplegable que aparece junto a cada archivo. "
+        "Después pulsa Guardar asignaciones. Al consultar ese mes, el filtro "
+        "incluirá automáticamente los archivos que hayas asignado."
     )
     meses_asignables = sorted(set(meses_disponibles) | set(mapa_archivo_mes.values()))
+    opciones_mes = ["Sin asignar"] + meses_asignables
+
+    def _etiqueta_mes_archivo(valor):
+        if valor == "Sin asignar":
+            return valor
+        try:
+            return pd.Timestamp(str(valor) + "-01").strftime("%B %Y").capitalize()
+        except Exception:
+            return str(valor)
+
     if not archivos_disponibles:
         st.info("Todavía no hay archivos cargados para organizar.")
     else:
-        df_asignar = pd.DataFrame({
-            "Archivo": archivos_disponibles,
-            "Mes asignado": [mapa_archivo_mes.get(a, "Sin asignar") for a in archivos_disponibles],
-        })
-        opciones_mes = ["Sin asignar"] + meses_asignables
-        editado = st.data_editor(
-            df_asignar,
-            hide_index=True,
-            use_container_width=True,
-            disabled=["Archivo"],
-            column_config={
-                "Archivo": st.column_config.TextColumn("Archivo", width="large"),
-                "Mes asignado": st.column_config.SelectboxColumn(
-                    "Mes asignado", options=opciones_mes, required=True, width="medium"
-                ),
-            },
-            key="td_editor_asignacion_archivos_mes",
-        )
+        st.markdown("**Archivo** · **Mes al que corresponde**")
+        selecciones_archivos = {}
+        for idx_archivo, nombre_archivo in enumerate(archivos_disponibles):
+            col_archivo, col_mes = st.columns([3.2, 1.5], vertical_alignment="center")
+            with col_archivo:
+                st.write(nombre_archivo)
+            valor_guardado = mapa_archivo_mes.get(nombre_archivo, "Sin asignar")
+            if valor_guardado not in opciones_mes:
+                valor_guardado = "Sin asignar"
+            with col_mes:
+                selecciones_archivos[nombre_archivo] = st.selectbox(
+                    "Mes asignado",
+                    options=opciones_mes,
+                    index=opciones_mes.index(valor_guardado),
+                    format_func=_etiqueta_mes_archivo,
+                    key=f"td_mes_archivo_select_{idx_archivo}",
+                    label_visibility="collapsed",
+                )
+
         if st.button("💾 Guardar asignaciones", type="primary", key="td_guardar_asignaciones_mes"):
             fecha_actualizacion = datetime.now().isoformat(timespec="seconds")
             with conn:
-                for fila in editado.itertuples(index=False):
-                    nombre_archivo = str(fila[0])
-                    mes_asignado = str(fila[1])
+                for nombre_archivo, mes_asignado in selecciones_archivos.items():
                     if mes_asignado == "Sin asignar":
                         conn.execute("DELETE FROM archivo_mes_asignado WHERE archivo = ?", (nombre_archivo,))
                     else:
