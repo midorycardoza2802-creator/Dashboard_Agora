@@ -316,36 +316,41 @@ class ConexionDB:
 
 def conectar_db():
     conn = ConexionDB(DB_ENGINE)
-    conn.execute("""CREATE TABLE IF NOT EXISTS pedidos (
-        job_number TEXT PRIMARY KEY, fecha TEXT NOT NULL, tienda TEXT NOT NULL,
-        categoria TEXT NOT NULL, tipo_base TEXT, conductor TEXT,
-        numero_ruta INTEGER, fecha_carga TEXT NOT NULL)""")
-    conn.execute("CREATE TABLE IF NOT EXISTS feriados (fecha TEXT PRIMARY KEY)")
-    conn.execute("""CREATE TABLE IF NOT EXISTS cargas (
-        id BIGSERIAL PRIMARY KEY, archivo TEXT, fecha_carga TEXT, desde TEXT, hasta TEXT,
-        pedidos_guardados INTEGER, fechas_reemplazadas TEXT)""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS asistencias (
-        id BIGSERIAL PRIMARY KEY, grupo TEXT NOT NULL, fecha TEXT, tienda TEXT,
-        tipo_servicio TEXT, documento TEXT, nombre TEXT, monto DOUBLE PRECISION,
-        horas DOUBLE PRECISION DEFAULT 0, cantidad_pedidos DOUBLE PRECISION DEFAULT 0,
-        tipo_driver TEXT DEFAULT '', archivo TEXT, periodo_inicio TEXT NOT NULL,
-        periodo_fin TEXT NOT NULL, fecha_carga TEXT NOT NULL)""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS costos_prefactura_driver_mensual (
-        id BIGSERIAL PRIMARY KEY, mes TEXT NOT NULL, tienda TEXT NOT NULL,
-        monto DOUBLE PRECISION NOT NULL, archivo TEXT, fecha_carga TEXT NOT NULL,
-        UNIQUE(mes, tienda))""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS gastos_extras (
-        id BIGSERIAL PRIMARY KEY, fecha TEXT NOT NULL, tienda TEXT NOT NULL,
-        concepto TEXT DEFAULT '', monto DOUBLE PRECISION NOT NULL, archivo TEXT,
-        periodo_inicio TEXT NOT NULL, periodo_fin TEXT NOT NULL, fecha_carga TEXT NOT NULL)""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS archivo_mes_asignado (
-        archivo TEXT PRIMARY KEY, mes TEXT NOT NULL, actualizado TEXT NOT NULL)""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS ventas_prefacturas (
-        id BIGSERIAL PRIMARY KEY, grupo TEXT NOT NULL, fecha TEXT NOT NULL,
-        tienda TEXT NOT NULL, documento TEXT, nombre TEXT, monto DOUBLE PRECISION NOT NULL,
-        horas DOUBLE PRECISION DEFAULT 0, archivo TEXT, periodo_inicio TEXT NOT NULL,
-        periodo_fin TEXT NOT NULL, fecha_carga TEXT NOT NULL)""")
-    conn.commit()
+
+    # Crear todas las tablas dentro de una única transacción y confirmarla.
+    # Sin este bloque, SQLAlchemy deja el DDL sin confirmar y otras conexiones
+    # (por ejemplo, pd.read_sql_query usando DB_ENGINE) no ven la tabla pedidos.
+    with conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS pedidos (
+            job_number TEXT PRIMARY KEY, fecha TEXT NOT NULL, tienda TEXT NOT NULL,
+            categoria TEXT NOT NULL, tipo_base TEXT, conductor TEXT,
+            numero_ruta INTEGER, fecha_carga TEXT NOT NULL)""")
+        conn.execute("CREATE TABLE IF NOT EXISTS feriados (fecha TEXT PRIMARY KEY)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS cargas (
+            id BIGSERIAL PRIMARY KEY, archivo TEXT, fecha_carga TEXT, desde TEXT, hasta TEXT,
+            pedidos_guardados INTEGER, fechas_reemplazadas TEXT)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS asistencias (
+            id BIGSERIAL PRIMARY KEY, grupo TEXT NOT NULL, fecha TEXT, tienda TEXT,
+            tipo_servicio TEXT, documento TEXT, nombre TEXT, monto DOUBLE PRECISION,
+            horas DOUBLE PRECISION DEFAULT 0, cantidad_pedidos DOUBLE PRECISION DEFAULT 0,
+            tipo_driver TEXT DEFAULT '', archivo TEXT, periodo_inicio TEXT NOT NULL,
+            periodo_fin TEXT NOT NULL, fecha_carga TEXT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS costos_prefactura_driver_mensual (
+            id BIGSERIAL PRIMARY KEY, mes TEXT NOT NULL, tienda TEXT NOT NULL,
+            monto DOUBLE PRECISION NOT NULL, archivo TEXT, fecha_carga TEXT NOT NULL,
+            UNIQUE(mes, tienda))""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS gastos_extras (
+            id BIGSERIAL PRIMARY KEY, fecha TEXT NOT NULL, tienda TEXT NOT NULL,
+            concepto TEXT DEFAULT '', monto DOUBLE PRECISION NOT NULL, archivo TEXT,
+            periodo_inicio TEXT NOT NULL, periodo_fin TEXT NOT NULL, fecha_carga TEXT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS archivo_mes_asignado (
+            archivo TEXT PRIMARY KEY, mes TEXT NOT NULL, actualizado TEXT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS ventas_prefacturas (
+            id BIGSERIAL PRIMARY KEY, grupo TEXT NOT NULL, fecha TEXT NOT NULL,
+            tienda TEXT NOT NULL, documento TEXT, nombre TEXT, monto DOUBLE PRECISION NOT NULL,
+            horas DOUBLE PRECISION DEFAULT 0, archivo TEXT, periodo_inicio TEXT NOT NULL,
+            periodo_fin TEXT NOT NULL, fecha_carga TEXT NOT NULL)""")
+
     return conn
 
 
