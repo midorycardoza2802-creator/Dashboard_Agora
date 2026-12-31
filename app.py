@@ -296,7 +296,19 @@ class ConexionDB:
         translated, special = self._sql(sql)
         if translated is None:
             return ResultadoDB(self._conn.exec_driver_sql("SELECT 1 WHERE FALSE"))
-        return ResultadoDB(self._conn.exec_driver_sql(translated, list(seq)))
+
+        # Ejecutar cada fila individualmente evita incompatibilidades de
+        # executemany entre SQLAlchemy y el driver PostgreSQL (psycopg).
+        # Se mantiene la transacción externa del bloque "with conn:".
+        result = None
+        for params in seq:
+            result = self._conn.exec_driver_sql(
+                translated,
+                tuple(params or ())
+            )
+        if result is None:
+            result = self._conn.exec_driver_sql("SELECT 1 WHERE FALSE")
+        return ResultadoDB(result)
     def __enter__(self):
         # SQLAlchemy abre una transacción implícita al ejecutar el primer SQL.
         # Reutilizamos esa transacción para que las operaciones agrupadas sean atómicas.
