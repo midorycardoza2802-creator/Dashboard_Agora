@@ -2,11 +2,12 @@ import base64
 import io
 import os
 import re
-import sqlite3
 import unicodedata
 from datetime import date, datetime, timedelta
 
 import pandas as pd
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import URL
 import plotly.express as px
 import streamlit as st
 from openpyxl import load_workbook
@@ -25,7 +26,17 @@ st.set_page_config(
 )
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(APP_DIR, "dashboard_td.db")
+# La base de datos vive en Supabase (PostgreSQL). La URL se configura en Streamlit Secrets.
+DATABASE_URL = st.secrets.get("DATABASE_URL", "")
+if not DATABASE_URL:
+    st.error("Falta configurar DATABASE_URL en Streamlit → Settings → Secrets.")
+    st.stop()
+# Normaliza URLs postgres:// antiguas y fuerza el driver psycopg2.
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg2://", 1)
+elif DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
+DB_ENGINE = create_engine(DATABASE_URL, pool_pre_ping=True, pool_recycle=1800)
 
 LOGO_AGORA_BASE64 = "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"
 
@@ -234,139 +245,107 @@ def buscar_columna(headers, opciones):
 
 
 # ============================================================
-# BASE DE DATOS LOCAL
+# BASE DE DATOS EN SUPABASE (POSTGRESQL)
 # ============================================================
 
+class ResultadoDB:
+    """Adaptador pequeño para conservar el uso de fetchone/fetchall del código original."""
+    def __init__(self, result):
+        self._result = result
+    def fetchone(self):
+        row = self._result.fetchone()
+        return tuple(row) if row is not None else None
+    def fetchall(self):
+        return [tuple(row) for row in self._result.fetchall()]
+
+class ConexionDB:
+    """Mantiene la interfaz usada por el dashboard y ejecuta SQL en PostgreSQL."""
+    def __init__(self, engine):
+        self._conn = engine.connect()
+        self._trans = None
+    def _sql(self, sql):
+        sql = sql.strip()
+        if sql.upper().startswith("PRAGMA TABLE_INFO("):
+            tabla = re.search(r"PRAGMA\s+table_info\(([^)]+)\)", sql, re.I).group(1).strip('"`[] ')
+            return ("SELECT ordinal_position-1 AS cid, column_name, data_type, "
+                    "0 AS notnull, column_default, ordinal_position-1 AS pk "
+                    "FROM information_schema.columns WHERE table_schema='public' AND table_name=%s "
+                    "ORDER BY ordinal_position", tabla)
+        if re.search(r"DELETE\s+FROM\s+sqlite_sequence", sql, re.I):
+            return None, None
+        # Reemplaza marcadores SQLite ? por %s (los SQL de esta app no contienen ? literales).
+        sql = sql.replace("?", "%s")
+        # DDL SQLite -> PostgreSQL
+        sql = re.sub(r"INTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT", "BIGSERIAL PRIMARY KEY", sql, flags=re.I)
+        # Compatibilidad de INSERT OR REPLACE para la tabla de pedidos.
+        if re.search(r"INSERT\s+OR\s+REPLACE\s+INTO\s+pedidos", sql, re.I):
+            sql = re.sub(r"INSERT\s+OR\s+REPLACE\s+INTO", "INSERT INTO", sql, flags=re.I)
+            sql += (" ON CONFLICT (job_number) DO UPDATE SET fecha=EXCLUDED.fecha, "
+                    "tienda=EXCLUDED.tienda, categoria=EXCLUDED.categoria, "
+                    "tipo_base=EXCLUDED.tipo_base, conductor=EXCLUDED.conductor, "
+                    "numero_ruta=EXCLUDED.numero_ruta, fecha_carga=EXCLUDED.fecha_carga")
+        return sql, None
+    def execute(self, sql, params=()):
+        translated, special = self._sql(sql)
+        if translated is None:
+            return ResultadoDB(self._conn.exec_driver_sql("SELECT 1 WHERE FALSE"))
+        if special is not None:
+            params = (special,)
+        return ResultadoDB(self._conn.exec_driver_sql(translated, tuple(params or ())))
+    def executemany(self, sql, seq):
+        translated, special = self._sql(sql)
+        if translated is None:
+            return ResultadoDB(self._conn.exec_driver_sql("SELECT 1 WHERE FALSE"))
+        return ResultadoDB(self._conn.exec_driver_sql(translated, list(seq)))
+    def __enter__(self):
+        # SQLAlchemy abre una transacción implícita al ejecutar el primer SQL.
+        # Reutilizamos esa transacción para que las operaciones agrupadas sean atómicas.
+        self._trans = self._conn.get_transaction() or self._conn.begin()
+        return self
+    def __exit__(self, exc_type, exc, tb):
+        if self._trans is not None:
+            if exc_type is None: self._trans.commit()
+            else: self._trans.rollback()
+            self._trans = None
+        return False
+    def commit(self):
+        if self._trans is not None:
+            self._trans.commit(); self._trans = None
+    def close(self):
+        self._conn.close()
+
 def conectar_db():
-    conn = sqlite3.connect(
-        DB_PATH,
-        check_same_thread=False
-    )
-
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS pedidos (
-            job_number TEXT PRIMARY KEY,
-            fecha TEXT NOT NULL,
-            tienda TEXT NOT NULL,
-            categoria TEXT NOT NULL,
-            tipo_base TEXT,
-            conductor TEXT,
-            numero_ruta INTEGER,
-            fecha_carga TEXT NOT NULL
-        )
-    """)
-
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS feriados (
-            fecha TEXT PRIMARY KEY
-        )
-    """)
-
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS cargas (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            archivo TEXT,
-            fecha_carga TEXT,
-            desde TEXT,
-            hasta TEXT,
-            pedidos_guardados INTEGER,
-            fechas_reemplazadas TEXT
-        )
-    """)
-
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS asistencias (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            grupo TEXT NOT NULL,
-            fecha TEXT,
-            tienda TEXT,
-            tipo_servicio TEXT,
-            documento TEXT,
-            nombre TEXT,
-            monto REAL,
-            horas REAL DEFAULT 0,
-            cantidad_pedidos REAL DEFAULT 0,
-            tipo_driver TEXT DEFAULT '',
-            archivo TEXT,
-            periodo_inicio TEXT NOT NULL,
-            periodo_fin TEXT NOT NULL,
-            fecha_carga TEXT NOT NULL
-        )
-    """)
-
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS costos_prefactura_driver_mensual (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            mes TEXT NOT NULL,
-            tienda TEXT NOT NULL,
-            monto REAL NOT NULL,
-            archivo TEXT,
-            fecha_carga TEXT NOT NULL,
-            UNIQUE(mes, tienda)
-        )
-    """)
-
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS gastos_extras (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            fecha TEXT NOT NULL,
-            tienda TEXT NOT NULL,
-            concepto TEXT DEFAULT '',
-            monto REAL NOT NULL,
-            archivo TEXT,
-            periodo_inicio TEXT NOT NULL,
-            periodo_fin TEXT NOT NULL,
-            fecha_carga TEXT NOT NULL
-        )
-    """)
-
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS archivo_mes_asignado (
-            archivo TEXT PRIMARY KEY,
-            mes TEXT NOT NULL,
-            actualizado TEXT NOT NULL
-        )
-    """)
-
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS ventas_prefacturas (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            grupo TEXT NOT NULL,
-            fecha TEXT NOT NULL,
-            tienda TEXT NOT NULL,
-            documento TEXT,
-            nombre TEXT,
-            monto REAL NOT NULL,
-            horas REAL DEFAULT 0,
-            archivo TEXT,
-            periodo_inicio TEXT NOT NULL,
-            periodo_fin TEXT NOT NULL,
-            fecha_carga TEXT NOT NULL
-        )
-    """)
-
-    # Migración segura para bases existentes: agrega columnas faltantes sin borrar datos.
-    columnas_cargas = [r[1] for r in conn.execute("PRAGMA table_info(cargas)").fetchall()]
-    if "fecha_carga" not in columnas_cargas:
-        conn.execute("ALTER TABLE cargas ADD COLUMN fecha_carga TEXT")
-    if "archivo" not in columnas_cargas:
-        conn.execute("ALTER TABLE cargas ADD COLUMN archivo TEXT")
-
-    columnas_asist = [r[1] for r in conn.execute("PRAGMA table_info(asistencias)").fetchall()]
-    if "horas" not in columnas_asist:
-        conn.execute("ALTER TABLE asistencias ADD COLUMN horas REAL DEFAULT 0")
-    if "cantidad_pedidos" not in columnas_asist:
-        conn.execute("ALTER TABLE asistencias ADD COLUMN cantidad_pedidos REAL DEFAULT 0")
-    if "tipo_driver" not in columnas_asist:
-        conn.execute("ALTER TABLE asistencias ADD COLUMN tipo_driver TEXT DEFAULT ''")
-
-    # Migración segura para guardar las horas de Pickers/Shoppers desde la columna F.
-    columnas_ventas = [r[1] for r in conn.execute("PRAGMA table_info(ventas_prefacturas)").fetchall()]
-    if "horas" not in columnas_ventas:
-        conn.execute("ALTER TABLE ventas_prefacturas ADD COLUMN horas REAL DEFAULT 0")
-
+    conn = ConexionDB(DB_ENGINE)
+    conn.execute("""CREATE TABLE IF NOT EXISTS pedidos (
+        job_number TEXT PRIMARY KEY, fecha TEXT NOT NULL, tienda TEXT NOT NULL,
+        categoria TEXT NOT NULL, tipo_base TEXT, conductor TEXT,
+        numero_ruta INTEGER, fecha_carga TEXT NOT NULL)""")
+    conn.execute("CREATE TABLE IF NOT EXISTS feriados (fecha TEXT PRIMARY KEY)")
+    conn.execute("""CREATE TABLE IF NOT EXISTS cargas (
+        id BIGSERIAL PRIMARY KEY, archivo TEXT, fecha_carga TEXT, desde TEXT, hasta TEXT,
+        pedidos_guardados INTEGER, fechas_reemplazadas TEXT)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS asistencias (
+        id BIGSERIAL PRIMARY KEY, grupo TEXT NOT NULL, fecha TEXT, tienda TEXT,
+        tipo_servicio TEXT, documento TEXT, nombre TEXT, monto DOUBLE PRECISION,
+        horas DOUBLE PRECISION DEFAULT 0, cantidad_pedidos DOUBLE PRECISION DEFAULT 0,
+        tipo_driver TEXT DEFAULT '', archivo TEXT, periodo_inicio TEXT NOT NULL,
+        periodo_fin TEXT NOT NULL, fecha_carga TEXT NOT NULL)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS costos_prefactura_driver_mensual (
+        id BIGSERIAL PRIMARY KEY, mes TEXT NOT NULL, tienda TEXT NOT NULL,
+        monto DOUBLE PRECISION NOT NULL, archivo TEXT, fecha_carga TEXT NOT NULL,
+        UNIQUE(mes, tienda))""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS gastos_extras (
+        id BIGSERIAL PRIMARY KEY, fecha TEXT NOT NULL, tienda TEXT NOT NULL,
+        concepto TEXT DEFAULT '', monto DOUBLE PRECISION NOT NULL, archivo TEXT,
+        periodo_inicio TEXT NOT NULL, periodo_fin TEXT NOT NULL, fecha_carga TEXT NOT NULL)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS archivo_mes_asignado (
+        archivo TEXT PRIMARY KEY, mes TEXT NOT NULL, actualizado TEXT NOT NULL)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS ventas_prefacturas (
+        id BIGSERIAL PRIMARY KEY, grupo TEXT NOT NULL, fecha TEXT NOT NULL,
+        tienda TEXT NOT NULL, documento TEXT, nombre TEXT, monto DOUBLE PRECISION NOT NULL,
+        horas DOUBLE PRECISION DEFAULT 0, archivo TEXT, periodo_inicio TEXT NOT NULL,
+        periodo_fin TEXT NOT NULL, fecha_carga TEXT NOT NULL)""")
     conn.commit()
-
     return conn
 
 
@@ -440,7 +419,7 @@ def guardar_importacion(conn, registros, nombre_archivo):
 def leer_historial(conn):
     df = pd.read_sql_query(
         "SELECT * FROM pedidos",
-        conn
+        DB_ENGINE
     )
 
     if not df.empty:
@@ -1305,12 +1284,7 @@ with st.sidebar.expander("🧹 Reiniciar dashboard", expanded=False):
         key="agora_btn_reinicio_total"
     ):
         with conn:
-            conn.execute("DELETE FROM pedidos")
-            conn.execute("DELETE FROM cargas")
-            conn.execute("DELETE FROM asistencias")
-            conn.execute("DELETE FROM ventas_prefacturas")
-            for tabla in ("pedidos", "cargas", "asistencias", "ventas_prefacturas"):
-                conn.execute("DELETE FROM sqlite_sequence WHERE name = ?", (tabla,))
+            conn.execute("TRUNCATE TABLE pedidos, cargas, asistencias, ventas_prefacturas RESTART IDENTITY")
         # Limpiar estado de carga pendiente para que se pueda empezar desde cero.
         for _key in [
             "excel_semanal",
@@ -1884,7 +1858,7 @@ semanas = sorted(s for s in historial["_inicio_semana"].dropna().unique())
 
 # Incorporar meses con prefactura mensual aunque no existan pedidos.
 meses_costos_guardados = pd.read_sql_query(
-    "SELECT DISTINCT mes FROM costos_prefactura_driver_mensual", conn
+    "SELECT DISTINCT mes FROM costos_prefactura_driver_mensual", DB_ENGINE
 )
 meses_prefactura = (
     meses_costos_guardados["mes"].dropna().astype(str).tolist()
@@ -1977,12 +1951,12 @@ else:
 archivos_registrados = []
 for tabla_archivo in ["asistencias", "ventas_prefacturas", "gastos_extras", "costos_prefactura_driver_mensual"]:
     try:
-        _df_archivos = pd.read_sql_query(f"SELECT DISTINCT archivo FROM {tabla_archivo} WHERE COALESCE(archivo, '') <> ''", conn)
+        _df_archivos = pd.read_sql_query(f"SELECT DISTINCT archivo FROM {tabla_archivo} WHERE COALESCE(archivo, '') <> ''", DB_ENGINE)
         archivos_registrados.extend(_df_archivos["archivo"].dropna().astype(str).tolist())
     except Exception:
         pass
 try:
-    _df_archivos_pedidos = pd.read_sql_query("SELECT DISTINCT archivo FROM cargas WHERE COALESCE(archivo, '') <> ''", conn)
+    _df_archivos_pedidos = pd.read_sql_query("SELECT DISTINCT archivo FROM cargas WHERE COALESCE(archivo, '') <> ''", DB_ENGINE)
     archivos_registrados.extend(_df_archivos_pedidos["archivo"].dropna().astype(str).tolist())
 except Exception:
     pass
@@ -1991,7 +1965,7 @@ archivos_disponibles = sorted(set(archivos_registrados))
 # automáticamente qué Excel se incluyen en el análisis.
 try:
     asignaciones_mes = pd.read_sql_query(
-        "SELECT archivo, mes FROM archivo_mes_asignado", conn
+        "SELECT archivo, mes FROM archivo_mes_asignado", DB_ENGINE
     )
 except Exception:
     asignaciones_mes = pd.DataFrame(columns=["archivo", "mes"])
@@ -2142,20 +2116,20 @@ if not fechas_seleccionadas:
 
 tiendas_pedidos = set(historial["Tienda"].dropna().unique())
 ventas_guardadas_tiendas = pd.read_sql_query(
-    "SELECT DISTINCT tienda FROM ventas_prefacturas", conn
+    "SELECT DISTINCT tienda FROM ventas_prefacturas", DB_ENGINE
 )
 tiendas_ventas = set(ventas_guardadas_tiendas["tienda"].dropna().unique()) if not ventas_guardadas_tiendas.empty else set()
 # Incluir también las tiendas que aparecen únicamente en asistencias.
 # Antes se excluían del multiselect y sus costos quedaban fuera del total.
 asistencias_guardadas_tiendas = pd.read_sql_query(
-    "SELECT DISTINCT tienda FROM asistencias", conn
+    "SELECT DISTINCT tienda FROM asistencias", DB_ENGINE
 )
 tiendas_asistencias = set(asistencias_guardadas_tiendas["tienda"].dropna().unique()) if not asistencias_guardadas_tiendas.empty else set()
 costos_mensuales_tiendas = pd.read_sql_query(
-    "SELECT DISTINCT tienda FROM costos_prefactura_driver_mensual", conn
+    "SELECT DISTINCT tienda FROM costos_prefactura_driver_mensual", DB_ENGINE
 )
 tiendas_costos_mensuales = set(costos_mensuales_tiendas["tienda"].dropna().unique()) if not costos_mensuales_tiendas.empty else set()
-tiendas_extras_guardadas = pd.read_sql_query("SELECT DISTINCT tienda FROM gastos_extras", conn)
+tiendas_extras_guardadas = pd.read_sql_query("SELECT DISTINCT tienda FROM gastos_extras", DB_ENGINE)
 tiendas_extras = set(tiendas_extras_guardadas["tienda"].dropna().unique()) if not tiendas_extras_guardadas.empty else set()
 tiendas_disponibles = sorted(tiendas_pedidos | tiendas_ventas | tiendas_asistencias | tiendas_costos_mensuales | tiendas_extras)
 
@@ -2278,7 +2252,7 @@ if archivos_disponibles:
     # Filtrado defensivo: algunas bases/versiones antiguas pueden devolver
     # columnas distintas en la tabla cargas. Nunca se indexa una columna
     # sin comprobar primero que exista realmente.
-    _cargas_sel = pd.read_sql_query("SELECT * FROM cargas", conn)
+    _cargas_sel = pd.read_sql_query("SELECT * FROM cargas", DB_ENGINE)
     _cargas_sel.columns = [str(c).strip().lower() for c in _cargas_sel.columns]
     _fechas_carga_ok = []
 
@@ -2316,7 +2290,7 @@ resumen = calcular_prefactura(
     set(feriados_seleccionados)
 )
 
-asistencias = pd.read_sql_query("SELECT * FROM asistencias", conn)
+asistencias = pd.read_sql_query("SELECT * FROM asistencias", DB_ENGINE)
 if not asistencias.empty:
     asistencias["Fecha"] = pd.to_datetime(asistencias["fecha"], errors="coerce").dt.date
     asistencias = asistencias[
@@ -2332,7 +2306,7 @@ if not asistencias.empty:
     ].copy()
 
 # Gastos extras filtrados por las mismas fechas y tiendas de la consulta.
-gastos_extras = pd.read_sql_query("SELECT * FROM gastos_extras", conn)
+gastos_extras = pd.read_sql_query("SELECT * FROM gastos_extras", DB_ENGINE)
 if not gastos_extras.empty:
     gastos_extras["Fecha"] = pd.to_datetime(gastos_extras["fecha"], errors="coerce").dt.date
     gastos_extras = gastos_extras[
@@ -2365,7 +2339,7 @@ else:
 
 # Ventas: prefacturación TD calculada con los pedidos + prefacturas de Pickers
 # y Drivers Promart. Las prefacturas se filtran por las fechas reales del detalle.
-ventas = pd.read_sql_query("SELECT * FROM ventas_prefacturas", conn)
+ventas = pd.read_sql_query("SELECT * FROM ventas_prefacturas", DB_ENGINE)
 if not ventas.empty:
     ventas["Fecha"] = pd.to_datetime(ventas["fecha"], errors="coerce").dt.date
     ventas = ventas[
@@ -2394,8 +2368,8 @@ ventas_driver_mensual_tienda = pd.DataFrame(columns=["tienda", "Venta_driver_men
 venta_driver_mensual_total = 0.0
 if vista == "Por mes":
     _venta_driver_mensual = pd.read_sql_query(
-        "SELECT tienda, monto, archivo FROM costos_prefactura_driver_mensual WHERE mes = ?",
-        conn, params=(mes_elegido,)
+        text("SELECT tienda, monto, archivo FROM costos_prefactura_driver_mensual WHERE mes = :mes"),
+        DB_ENGINE, params={"mes": mes_elegido}
     )
     if not _venta_driver_mensual.empty:
         _venta_driver_mensual = _venta_driver_mensual[
@@ -3594,7 +3568,7 @@ with st.expander("Historial de cargas", expanded=False):
         GROUP BY archivo, fecha_carga, mes
         ORDER BY fecha_carga DESC
         """,
-        conn
+        DB_ENGINE
     )
 
     if historial_cargas.empty:
@@ -3663,10 +3637,4 @@ with st.expander("Historial de cargas", expanded=False):
             st.divider()
 
 
-st.caption(
-    "Esta versión conserva el historial en dashboard_td.db "
-    "dentro del entorno donde se ejecuta. "
-    "En Streamlit Community Cloud, para conservar el historial "
-    "de forma permanente y compartida, se debe conectar una "
-    "base de datos en la nube como Supabase."
-)
+st.caption("Los pedidos, asistencias, prefacturas e historial se guardan de forma persistente en Supabase.")
